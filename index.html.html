@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Визуализатор сортировок</title>
+<style>
+:root{color-scheme:dark;--bg:#09120d;--panel:#0f1c15;--ink:#e4ede6;--mute:#8fa597;--line:#21382a;--accent:#8c2430;--cv:#07100b;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Trebuchet MS","Segoe UI",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:16px}
+h1{font-size:1.5rem;margin:4px 0 2px;letter-spacing:-.01em}
+.sub{color:var(--mute);margin:0 0 14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+canvas{display:block;width:100%;height:340px;background:var(--cv);border-radius:10px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;margin-bottom:12px}
+label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;color:var(--mute);min-width:130px;flex:1}
+select,input[type=range]{width:100%;accent-color:#2a8a52}
+.btns{display:flex;gap:10px;margin-top:12px}.btns button{flex:1;padding:13px 16px}
+select{padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+button{padding:9px 16px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
+button.go{background:var(--accent);border-color:#b23242;color:#fff;font-weight:700}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.stats{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:12px}
+.stats div{display:flex;flex-direction:column}
+.stats b{font-size:1.3rem;font-variant-numeric:tabular-nums}
+.stats span{font-size:.75rem;color:var(--mute)}
+.info{margin:12px 0 0;color:var(--mute);font-size:.88rem}
+.leg{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:.8rem;color:var(--mute)}
+.leg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<main>
+<h1>Визуализатор сортировок</h1>
+<div class="panel">
+  <div class="ctl">
+    <label>Алгоритм
+      <select id="alg">
+        <option value="bubble">Пузырьковая</option>
+        <option value="selection">Выбором</option>
+        <option value="insertion">Вставками</option>
+        <option value="merge">Слиянием</option>
+        <option value="quick">Быстрая</option>
+        <option value="heap">Пирамидальная</option>
+      </select>
+    </label>
+  </div>
+  <canvas id="cv" aria-label="Столбцы сортируемого массива"></canvas>
+  <div class="btns">
+    <button id="run" class="go">Старт</button>
+  </div>
+</div>
+</main>
+<script>
+const INFO={
+bubble:"Пузырьковая: соседние элементы меняются местами, самые большие «всплывают» вправо. O(n²).",
+selection:"Выбором: на каждом шаге находит минимум среди оставшихся и ставит его на место. O(n²).",
+insertion:"Вставками: каждый новый элемент сдвигается влево до своей позиции. O(n²), быстро на почти отсортированных данных.",
+merge:"Слиянием: делит массив пополам, сортирует части и сливает их. O(n log n).",
+quick:"Быстрая: выбирает опорный элемент и разделяет массив на меньшие и большие. В среднем O(n log n).",
+heap:"Пирамидальная: строит кучу и по одному извлекает максимум. O(n log n)."
+};
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d');
+let a=[],cmpI=[],actI=[],done=new Set(),C=0,W=0,gen=null,running=false,finished=false,acc=0,last=0;
+
+function resize(){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;draw()}
+function shuffle(){
+  const n=25;a=Array.from({length:n},(_,i)=>i+1);
+  for(let i=n-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
+  reset()
+}
+function reset(){gen=null;running=false;finished=false;done=new Set();cmpI=[];actI=[];C=W=0;$('run').textContent='Старт';stat('готов');draw();upd()}
+function stat(){}
+function upd(){}
+
+function draw(){
+  const w=cv.width,h=cv.height,n=a.length,bw=w/n,gap=bw>6?Math.max(1,bw*.12):0;
+  ctx.clearRect(0,0,w,h);
+  for(let i=0;i<n;i++){
+    const bh=a[i]/n*(h-8),t=a[i]/n;
+    let col=`rgb(${Math.round(24+t*112)},${Math.round(92-t*58)},${Math.round(58-t*18)})`;
+    if(done.has(i))col='#2a8a52';
+    if(cmpI.includes(i))col='#e6dfc8';
+    if(actI.includes(i))col='#ff5a4d';
+    ctx.fillStyle=col;ctx.fillRect(i*bw+gap/2,h-bh,bw-gap,bh)
+  }
+}
+
+// Алгоритмы: генераторы, каждый yield = один видимый шаг
+function* bubble(){const n=a.length;for(let i=0;i<n-1;i++){for(let j=0;j<n-1-i;j++){C++;cmpI=[j,j+1];actI=[];yield;if(a[j]>a[j+1]){[a[j],a[j+1]]=[a[j+1],a[j]];W+=2;actI=[j,j+1];yield}}done.add(n-1-i)}}
+function* selection(){const n=a.length;for(let i=0;i<n;i++){let m=i;for(let j=i+1;j<n;j++){C++;cmpI=[m,j];actI=[];yield;if(a[j]<a[m])m=j}if(m!==i){[a[i],a[m]]=[a[m],a[i]];W+=2;actI=[i,m];yield}done.add(i)}}
+function* insertion(){const n=a.length;done.add(0);for(let i=1;i<n;i++){let j=i;while(j>0){C++;cmpI=[j-1,j];actI=[];yield;if(a[j-1]>a[j]){[a[j-1],a[j]]=[a[j],a[j-1]];W+=2;actI=[j-1,j];yield;j--}else break}}}
+function* merge(lo=0,hi=a.length-1){
+  if(lo>=hi)return;const mid=(lo+hi)>>1;
+  yield* merge(lo,mid);yield* merge(mid+1,hi);
+  const L=a.slice(lo,mid+1),R=a.slice(mid+1,hi+1);let i=0,j=0,k=lo;
+  while(i<L.length&&j<R.length){C++;cmpI=[lo+i,mid+1+j];yield;a[k]=L[i]<=R[j]?L[i++]:R[j++];W++;actI=[k];k++;yield}
+  while(i<L.length){a[k]=L[i++];W++;actI=[k++];yield}
+  while(j<R.length){a[k]=R[j++];W++;actI=[k++];yield}
+}
+function* quick(lo=0,hi=a.length-1){
+  if(lo>=hi){if(lo===hi)done.add(lo);return}
+  const p=a[hi];let i=lo;
+  for(let j=lo;j<hi;j++){C++;cmpI=[j,hi];actI=[];yield;if(a[j]<p){[a[i],a[j]]=[a[j],a[i]];W+=2;actI=[i,j];yield;i++}}
+  [a[i],a[hi]]=[a[hi],a[i]];W+=2;actI=[i,hi];yield;done.add(i);
+  yield* quick(lo,i-1);yield* quick(i+1,hi);
+}
+function* heap(){
+  const n=a.length;
+  function* sift(s,e){let r=s;while(true){let c=2*r+1;if(c>=e)return;if(c+1<e){C++;cmpI=[c,c+1];yield;if(a[c+1]>a[c])c++}C++;cmpI=[r,c];yield;if(a[r]<a[c]){[a[r],a[c]]=[a[c],a[r]];W+=2;actI=[r,c];yield;r=c}else return}}
+  for(let i=(n>>1)-1;i>=0;i--)yield* sift(i,n);
+  for(let e=n-1;e>0;e--){[a[0],a[e]]=[a[e],a[0]];W+=2;actI=[0,e];yield;done.add(e);yield* sift(0,e)}
+  done.add(0)
+}
+const ALGS={bubble,selection,insertion,merge,quick,heap};
+
+function* sweep(){cmpI=[];actI=[];for(let i=0;i<a.length;i++){done.add(i);if(i%2===0)yield}}
+
+function step(){
+  if(!gen)return;
+  const r=gen.next();
+  if(r.done){
+    if(!finished){finished=true;gen=sweep();stat('проверка…');return}
+    gen=null;running=false;cmpI=[];actI=[];$('run').textContent='Старт';stat('готово');
+    for(let i=0;i<a.length;i++)done.add(i)
+  }
+}
+function loop(t){
+  if(!running){return}
+  const dt=Math.min(t-last,100);last=t;
+  const sps=35; // шагов в секунду
+  acc+=dt/1000*sps;
+  while(acc>=1&&gen){acc--;step()}
+  draw();upd();
+  if(running)requestAnimationFrame(loop)
+}
+function start(){
+  if(finished&&!gen){shuffle()}
+  if(!gen){gen=ALGS[$('alg').value]();done=new Set();C=W=0;finished=false}
+  running=true;$('run').textContent='Пауза';stat('идёт сортировка');
+  last=performance.now();requestAnimationFrame(loop)
+}
+$('run').onclick=()=>{if(running){running=false;$('run').textContent='Продолжить';stat('пауза')}else start()};
+$('alg').onchange=shuffle;
+addEventListener('resize',resize);addEventListener('load',resize);
+if(window.ResizeObserver)new ResizeObserver(resize).observe(cv);
+setInterval(()=>{if(!running)resize()},600);
+shuffle();resize();
+</script>
+</body>
+</html>
